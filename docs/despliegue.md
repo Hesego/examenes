@@ -57,7 +57,7 @@ Límite de Gmail: unos 500 correos al día con una cuenta personal (2.000 con Go
 
 ## 3. Seguridad de datos
 
-- `rrhh_app` solo tiene `SELECT`, `INSERT` y `UPDATE`; no puede borrar filas. Sobre `auditoria` solo `SELECT` e `INSERT`.
+- `rrhh_app` tiene `SELECT`, `INSERT` y `UPDATE`. Solo puede borrar (`DELETE`) en `informes_ips`, `atenciones_ips` y `alertas`, para que el super administrador elimine informes y alertas de prueba; el resto se elimina de forma lógica. Sobre `auditoria` solo `SELECT` e `INSERT`.
 - Eliminar un registro es lógico (queda marcado, con motivo, usuario y fecha) y puede restaurarse.
 - Sesión con cookies `httpOnly` + `SameSite=Strict`, cabecera anti-CSRF, contraseñas con bcrypt, bloqueo de 15 minutos tras 5 intentos fallidos.
 - Los archivos con datos reales (informes de la IPS, plantillas diligenciadas) no se versionan (`.gitignore`).

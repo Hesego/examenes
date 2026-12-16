@@ -290,6 +290,35 @@ export class IpsService {
     return this.obtenerAtencion(id);
   }
 
+  /**
+   * Borra definitivamente un informe (p. ej. uno de prueba) con sus atenciones y alertas. Solo el super administrador.
+   * Las solicitudes que quedan sin ninguna atención de la IPS vuelven a PENDIENTE para cruzarse con otro informe.
+   */
+  async eliminarInforme(id: string, motivo: string, u: UsuarioSesion, ip: string) {
+    const m = (motivo ?? '').trim();
+    if (m.length < 5) throw new BadRequestException('Indique el motivo de la eliminación');
+    const inf = await this.prisma.informeIps.findUnique({ where: { id } });
+    if (!inf) throw new NotFoundException('Informe no encontrado');
+    return this.prisma.$transaction(async (tx) => {
+      const atenciones = await tx.atencionIps.findMany({ where: { informeId: id }, select: { id: true, solicitudId: true } });
+      const atencionIds = atenciones.map((a) => a.id);
+      const solicitudIds = [...new Set(atenciones.map((a) => a.solicitudId).filter((s): s is string => !!s))];
+      const alertas = await tx.alerta.deleteMany({ where: { atencionId: { in: atencionIds } } });
+      await tx.atencionIps.deleteMany({ where: { informeId: id } });
+      // Solo se reabren las que no tienen atenciones en otros informes
+      const conOtras = new Set((await tx.atencionIps.findMany({ where: { solicitudId: { in: solicitudIds } }, select: { solicitudId: true } })).map((a) => a.solicitudId));
+      const reabrir = solicitudIds.filter((s) => !conOtras.has(s));
+      if (reabrir.length) await tx.solicitud.updateMany({ where: { id: { in: reabrir } }, data: { estadoCruce: 'PENDIENTE', cruzadaEn: null } });
+      await tx.informeIps.delete({ where: { id } });
+      const detalle = {
+        motivo: m, archivo: inf.archivoNombre, importadoEn: inf.createdAt.toISOString(), atenciones: atencionIds.length,
+        valor: inf.totalValor, alertasBorradas: alertas.count, solicitudesReabiertas: reabrir.length,
+      };
+      await this.audit.registrar({ usuarioId: u.id, accion: 'ELIMINAR_INFORME_IPS', entidad: 'informe_ips', entidadId: id, detalle, ip }, tx);
+      return detalle;
+    }, { timeout: 120_000 });
+  }
+
   /** Vuelve a cruzar las atenciones sin solicitud de un informe (por si Hesego las registró después). */
   async recruzar(informeId: string, u: UsuarioSesion, ip: string) {
     const pendientes = await this.prisma.atencionIps.findMany({ where: { informeId, estado: 'NO_REGISTRADO', solicitudId: null } });

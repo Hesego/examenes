@@ -27,6 +27,11 @@ export class AlertasController {
     return this.svc.resolver(id, comentario, u, ip);
   }
 
+  @Roles('SUPER_ADMIN') @Post('eliminar')
+  eliminar(@Body() b: { ids: string[]; motivo: string }, @UsuarioActual() u: UsuarioSesion, @IpCliente() ip: string) {
+    return this.svc.eliminar(b?.ids, b?.motivo, u, ip);
+  }
+
   @Roles('ADMIN', 'SUPER_ADMIN') @Post('revisar-no-reportadas')
   async revisar() {
     return { marcadas: await this.svc.revisarNoReportadas() };

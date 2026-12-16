@@ -5,7 +5,7 @@ version: '3.7'
 # listadas en docs/despliegue.md. Las imágenes las publica .github/workflows/docker-publish.yml.
 #
 # - Usa la instancia de PostgreSQL compartida (servicio postgres del stack postgres, variable RRHH_DB_HOST) con su propia base (rrhh_hesego) y roles
-#   (rrhh_owner para migraciones, rrhh_app para la API: no puede borrar filas ni editar la auditoría).
+#   (rrhh_owner para migraciones, rrhh_app para la API: solo borra informes de la IPS y alertas, y no edita la auditoría).
 # - Todos los servicios llevan el prefijo rrhh- porque en la red compartida hesegonet cada
 #   servicio se resuelve por su nombre corto y no debe chocar con los de otros stacks.
 # - Traefik publica https://examenes.devops.hesegoingenieria.com: /api va a rrhh-api y el resto a rrhh-web.
@@ -50,7 +50,7 @@ services:
         - traefik.http.routers.rrhh-app.tls=true
 
   # API (NestJS). Recibe /api desde Traefik sin quitar el prefijo.
-  # Se conecta con el rol rrhh_app, que no puede borrar filas ni editar ni borrar la auditoría.
+  # Se conecta con el rol rrhh_app: solo borra informes de la IPS y alertas (super admin) y no edita ni borra la auditoría.
   rrhh-api:
     image: ${DOCKERHUB_NAMESPACE}/examenes-api:${RRHH_IMAGE_TAG:-latest}
 

@@ -74,6 +74,22 @@ export class AlertasService {
     return { ok: true };
   }
 
+  /** Borra definitivamente alertas (p. ej. de pruebas). Solo el super administrador; queda copia en la auditoría. */
+  async eliminar(ids: string[], motivo: string, u: UsuarioSesion, ip: string) {
+    const m = (motivo ?? '').trim();
+    if (m.length < 5) throw new BadRequestException('Indique el motivo de la eliminación');
+    const unicos = [...new Set(Array.isArray(ids) ? ids.filter((x) => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)) : [])];
+    if (!unicos.length) throw new BadRequestException('Seleccione al menos una alerta');
+    if (unicos.length > 500) throw new BadRequestException('Elimine como máximo 500 alertas a la vez');
+    return this.prisma.$transaction(async (tx) => {
+      const alertas = await tx.alerta.findMany({ where: { id: { in: unicos } }, select: { id: true, tipo: true, estado: true, mensaje: true, solicitudId: true, atencionId: true } });
+      if (!alertas.length) throw new NotFoundException('Alertas no encontradas');
+      await tx.alerta.deleteMany({ where: { id: { in: alertas.map((a) => a.id) } } });
+      await this.audit.registrar({ usuarioId: u.id, accion: 'ELIMINAR_ALERTAS', entidad: 'alerta', detalle: { motivo: m, total: alertas.length, alertas }, ip }, tx);
+      return { eliminadas: alertas.length };
+    });
+  }
+
   /**
    * Notifica por correo un grupo de alertas: administradores y super administradores reciben todas;
    * cada usuario recibe las de las solicitudes que registró.

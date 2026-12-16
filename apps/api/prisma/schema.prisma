@@ -1,7 +1,8 @@
 // Modelo de datos · App de exámenes médicos ocupacionales · Hesego Ingeniería S.A.S.
 //
-// La API se conecta con el rol rrhh_app, que solo tiene SELECT, INSERT y UPDATE (nunca DELETE),
-// y sobre la tabla de auditoría solo SELECT e INSERT. Por eso "eliminar" es siempre lógico.
+// La API se conecta con el rol rrhh_app, que tiene SELECT, INSERT y UPDATE, y sobre la tabla de auditoría
+// solo SELECT e INSERT. Eliminar es lógico salvo en informes_ips, atenciones_ips y alertas, donde el
+// super administrador puede borrar definitivamente (queda copia en la auditoría).
 
 generator client {
   provider      = "prisma-client-js"

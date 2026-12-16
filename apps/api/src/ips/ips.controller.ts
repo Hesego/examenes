@@ -30,6 +30,11 @@ export class IpsController {
     return this.svc.recruzar(id, u, ip);
   }
 
+  @Roles('SUPER_ADMIN') @Post('informes/:id/eliminar')
+  eliminar(@Param('id', ParseUUIDPipe) id: string, @Body('motivo') motivo: string, @UsuarioActual() u: UsuarioSesion, @IpCliente() ip: string) {
+    return this.svc.eliminarInforme(id, motivo, u, ip);
+  }
+
   @Get('atenciones/:id')
   atencion(@Param('id', ParseUUIDPipe) id: string) {
     return this.svc.obtenerAtencion(id);

@@ -84,12 +84,14 @@ async function permisosYSemilla() {
     await c.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${A}`);
     await c.query(`GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO ${A}`);
     await c.query(`REVOKE UPDATE ON TABLE auditoria FROM ${A}`);
+    // Única excepción al "nunca DELETE": el super administrador puede borrar informes de la IPS y alertas (p. ej. de pruebas)
+    await c.query(`GRANT DELETE ON TABLE informes_ips, atenciones_ips, alertas TO ${A}`);
     await c.query(`REVOKE ALL ON TABLE _prisma_migrations FROM ${A}`);
     await c.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${A}`);
     await c.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO ${A}`);
     await c.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${A}`);
     await c.query('COMMIT');
-    log(`Permisos de ${app}: SELECT/INSERT/UPDATE (sin DELETE); auditoría solo SELECT/INSERT`);
+    log(`Permisos de ${app}: SELECT/INSERT/UPDATE; DELETE solo en informes_ips, atenciones_ips y alertas; auditoría solo SELECT/INSERT`);
 
     const email = (process.env.ADMIN_EMAIL ?? '').trim().toLowerCase();
     const pass = process.env.ADMIN_PASSWORD ?? '';

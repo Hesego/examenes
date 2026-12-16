@@ -2,12 +2,13 @@
 import { use, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useDatos } from '@/lib/usar';
 import type { Atencion } from '@/lib/tipos';
 import { ESTADO_ATENCION, fecha, fechaHora, pesos } from '@/lib/formato';
-import { Aviso, Cargando, Cifra, Encabezado, Tarjeta, useToast } from '@/components/ui';
+import { useSesion } from '@/lib/sesion';
+import { Aviso, Campo, Cargando, Cifra, Encabezado, Modal, Tarjeta, useToast } from '@/components/ui';
 
 interface Informe {
   id: string; archivoNombre: string; createdAt: string; fechaDesde: string | null; fechaHasta: string | null; totalFilas: number; totalValor: number;
@@ -23,6 +24,9 @@ export default function DetalleInforme({ params }: { params: Promise<{ id: strin
   const { datos: inf, error, recargar } = useDatos<Informe>(`/ips/informes/${id}`);
   const [filtro, setFiltro] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const { esSuper } = useSesion();
+  const [eliminar, setEliminar] = useState(false);
+  const [motivo, setMotivo] = useState('');
   if (error) return <Aviso tipo="error">{error}</Aviso>;
   if (!inf) return <Cargando />;
 
@@ -39,6 +43,15 @@ export default function DetalleInforme({ params }: { params: Promise<{ id: strin
     } catch (e) { toast('error', (e as Error).message); } finally { setOcupado(false); }
   }
 
+  async function borrar() {
+    setOcupado(true);
+    try {
+      const r = await api<{ atenciones: number; alertasBorradas: number; solicitudesReabiertas: number }>(`/ips/informes/${id}/eliminar`, { method: 'POST', json: { motivo } });
+      toast('exito', `Informe eliminado: ${r.atenciones} atenciones y ${r.alertasBorradas} alertas. ${r.solicitudesReabiertas} registros vuelven a quedar pendientes de cruce.`);
+      router.push('/ips');
+    } catch (e) { toast('error', (e as Error).message); setOcupado(false); }
+  }
+
   return (
     <>
       <Link href="/ips" className="btn btn-fantasma btn-sm mb-3"><ArrowLeft className="size-4" />Volver a informes</Link>
@@ -47,6 +60,7 @@ export default function DetalleInforme({ params }: { params: Promise<{ id: strin
         {(conteo.NO_REGISTRADO ?? 0) > 0 && (
           <button className="btn btn-secundario" onClick={recruzar} disabled={ocupado}>{ocupado ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Volver a cruzar las no registradas</button>
         )}
+        {esSuper && <button className="btn btn-peligro" onClick={() => setEliminar(true)} disabled={ocupado}><Trash2 className="size-4" />Eliminar informe</button>}
       </Encabezado>
 
       {inf.resumen.advertencia && <div className="mb-5"><Aviso tipo="alerta">{inf.resumen.advertencia}</Aviso></div>}
@@ -86,6 +100,21 @@ export default function DetalleInforme({ params }: { params: Promise<{ id: strin
           </table>
         </div>
       </Tarjeta>
+
+      <Modal abierto={eliminar} onCerrar={() => setEliminar(false)} kicker="Eliminar informe de la IPS" titulo={inf.archivoNombre}>
+        <p className="mb-4 text-sm text-sec">
+          Se borran definitivamente el informe, sus {inf.atenciones.length} atenciones y todas sus alertas. Los registros de Hesego que solo estaban cruzados con este informe vuelven a quedar pendientes de cruce. Queda constancia en la auditoría. No se puede deshacer.
+        </p>
+        <Campo etiqueta="Motivo" requerido>
+          <textarea className="entrada min-h-24" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por ejemplo: informe de prueba, archivo cargado por error…" />
+        </Campo>
+        <div className="mt-5 flex justify-end gap-2">
+          <button className="btn btn-secundario" onClick={() => setEliminar(false)}>Cancelar</button>
+          <button className="btn btn-peligro" disabled={ocupado || motivo.trim().length < 5} onClick={borrar}>
+            {ocupado ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}Eliminar definitivamente
+          </button>
+        </div>
+      </Modal>
     </>
   );
 }
