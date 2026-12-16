@@ -1,0 +1,18 @@
+# Datos reales con información personal: nunca se versionan
+/*.xlsx
+/*.xls
+/*.pdf
+/referencia/
+
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+*.tsbuildinfo

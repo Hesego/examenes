@@ -1,0 +1,411 @@
+// Modelo de datos · App de exámenes médicos ocupacionales · Hesego Ingeniería S.A.S.
+//
+// La API se conecta con el rol rrhh_app, que solo tiene SELECT, INSERT y UPDATE (nunca DELETE),
+// y sobre la tabla de auditoría solo SELECT e INSERT. Por eso "eliminar" es siempre lógico.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Rol {
+  SUPER_ADMIN
+  ADMIN
+  USUARIO
+}
+
+enum OrigenSolicitud {
+  FORMULARIO
+  PLANTILLA
+}
+
+/// Estado de la solicitud frente al informe de la IPS.
+enum EstadoCruce {
+  PENDIENTE        // aún no aparece en un informe de la IPS
+  CONCILIADO       // la IPS la reporta y todo coincide
+  CON_DIFERENCIAS  // la IPS la reporta, pero hay alertas por revisar
+  VERIFICADO       // el admin confirmó que es la misma persona pese a las diferencias
+  RECHAZADO        // el admin determinó que no corresponde
+  NO_REPORTADO     // pasaron los días de tolerancia y la IPS no la reporta
+}
+
+enum EstadoCorreo {
+  PENDIENTE
+  ENVIADO
+  FALLIDO
+  OMITIDO // el correo está desactivado en la configuración
+}
+
+enum Aptitud {
+  APTO
+  NO_APTO
+  APTO_CON_RESTRICCIONES
+}
+
+enum EstadoAtencion {
+  CONCILIADO
+  CON_DIFERENCIAS
+  NO_REGISTRADO
+  DUPLICADO
+  VERIFICADO
+  RECHAZADO
+}
+
+enum TipoAlerta {
+  NO_REGISTRADO
+  NO_REPORTADO
+  NOMBRE_DIFERENTE
+  TIPO_DIFERENTE
+  FECHA_DIFERENTE
+  CIUDAD_DIFERENTE
+  CARGO_DIFERENTE
+  CONTRATO_DIFERENTE
+  EXAMEN_NO_SOLICITADO
+  EXAMEN_NO_COBRADO
+  TARIFA_DIFERENTE
+  DOBLE_COBRO
+}
+
+enum Severidad {
+  ALTA
+  MEDIA
+  BAJA
+}
+
+enum EstadoAlerta {
+  ABIERTA
+  RESUELTA
+}
+
+enum EstadoCarga {
+  BORRADOR
+  CONFIRMADA
+  DESCARTADA
+}
+
+// ------------------------------------------------------------------ Usuarios y sesiones
+
+model Usuario {
+  id                  String    @id @default(uuid()) @db.Uuid
+  nombre              String
+  email               String    @unique
+  passwordHash        String
+  rol                 Rol       @default(USUARIO)
+  activo              Boolean   @default(true)
+  debeCambiarPassword Boolean   @default(true)
+  intentosFallidos    Int       @default(0)
+  bloqueadoHasta      DateTime?
+  ultimoAcceso        DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  sesiones           Sesion[]
+  solicitudes        Solicitud[]       @relation("SolicitudCreador")
+  cargas             CargaPlantilla[]
+  informes           InformeIps[]
+  auditoria          Auditoria[]
+
+  @@map("usuarios")
+}
+
+model Sesion {
+  id         String    @id @default(uuid()) @db.Uuid
+  usuarioId  String    @db.Uuid
+  usuario    Usuario   @relation(fields: [usuarioId], references: [id])
+  tokenHash  String    @unique
+  expiraEn   DateTime
+  revocadaEn DateTime?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([usuarioId])
+  @@map("sesiones")
+}
+
+// ------------------------------------------------------------------ Catálogos
+
+/// Sede-contrato con su centro de costo (el código numérico que trae la IPS, por ejemplo 620).
+model SedeContrato {
+  id          String      @id @default(uuid()) @db.Uuid
+  codigo      String      @unique
+  nombre      String
+  activo      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  solicitudes Solicitud[]
+
+  @@map("sedes_contrato")
+}
+
+model Cargo {
+  id          String      @id @default(uuid()) @db.Uuid
+  nombre      String      @unique
+  activo      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  solicitudes Solicitud[]
+
+  @@map("cargos")
+}
+
+model Ciudad {
+  id          String      @id @default(uuid()) @db.Uuid
+  nombre      String      @unique
+  activo      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  solicitudes Solicitud[]
+  ips         SedeIps[]
+  tarifas     Tarifa[]
+
+  @@map("ciudades")
+}
+
+/// Tipo de examen: Ingreso, Egreso, Cambio de ocupación… El nombre debe coincidir con el que usa la IPS.
+model TipoExamen {
+  id          String      @id @default(uuid()) @db.Uuid
+  nombre      String      @unique
+  activo      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  solicitudes Solicitud[]
+
+  @@map("tipos_examen")
+}
+
+/// Examen o procedimiento (Audiometría, Glucosa…). El nombre debe coincidir con la columna del informe de la IPS.
+model Examen {
+  id          String             @id @default(uuid()) @db.Uuid
+  nombre      String             @unique
+  activo      Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  solicitudes SolicitudExamen[]
+  tarifas     Tarifa[]
+
+  @@map("examenes")
+}
+
+/// Sede de la IPS donde se realiza la cita.
+model SedeIps {
+  id          String      @id @default(uuid()) @db.Uuid
+  nombre      String
+  direccion   String
+  telefono    String?
+  ciudadId    String      @db.Uuid
+  ciudad      Ciudad      @relation(fields: [ciudadId], references: [id])
+  activo      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  solicitudes Solicitud[]
+
+  @@unique([nombre, ciudadId])
+  @@map("sedes_ips")
+}
+
+/// Valor pactado con la IPS para un examen en una ciudad.
+model Tarifa {
+  id        String   @id @default(uuid()) @db.Uuid
+  examenId  String   @db.Uuid
+  examen    Examen   @relation(fields: [examenId], references: [id])
+  ciudadId  String   @db.Uuid
+  ciudad    Ciudad   @relation(fields: [ciudadId], references: [id])
+  valor     Int
+  activo    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([examenId, ciudadId])
+  @@map("tarifas")
+}
+
+// ------------------------------------------------------------------ Solicitudes (reemplazan la plantilla)
+
+model Solicitud {
+  id            String          @id @default(uuid()) @db.Uuid
+  consecutivo   Int             @unique @default(autoincrement())
+  cedula        String
+  nombre        String
+  correo        String
+  celular       String
+  sedeContratoId String         @db.Uuid
+  sedeContrato  SedeContrato    @relation(fields: [sedeContratoId], references: [id])
+  cargoId       String          @db.Uuid
+  cargo         Cargo           @relation(fields: [cargoId], references: [id])
+  tipoExamenId  String          @db.Uuid
+  tipoExamen    TipoExamen      @relation(fields: [tipoExamenId], references: [id])
+  ciudadId      String          @db.Uuid
+  ciudad        Ciudad          @relation(fields: [ciudadId], references: [id])
+  sedeIpsId     String          @db.Uuid
+  sedeIps       SedeIps         @relation(fields: [sedeIpsId], references: [id])
+  fechaCita     DateTime        @db.Date
+  horaCita      String
+  indicaciones  String?
+  examenes      SolicitudExamen[]
+
+  origen        OrigenSolicitud @default(FORMULARIO)
+  cargaId       String?         @db.Uuid
+  carga         CargaPlantilla? @relation(fields: [cargaId], references: [id])
+  creadoPorId   String          @db.Uuid
+  creadoPor     Usuario         @relation("SolicitudCreador", fields: [creadoPorId], references: [id])
+
+  estadoCruce   EstadoCruce     @default(PENDIENTE)
+  cruzadaEn     DateTime?
+
+  // Segundo paso del admin, después del cruce
+  aptitud       Aptitud?
+  contratado    Boolean?
+  fechaIngreso  DateTime?       @db.Date
+  resultadoObs  String?
+  resultadoPorId String?        @db.Uuid
+  resultadoEn   DateTime?
+
+  correoEstado  EstadoCorreo    @default(PENDIENTE)
+  correoIntentos Int            @default(0)
+  correoEnviadoEn DateTime?
+  correoError   String?
+
+  eliminado        Boolean      @default(false)
+  eliminadoMotivo  String?
+  eliminadoPorId   String?      @db.Uuid
+  eliminadoEn      DateTime?
+
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  atenciones    AtencionIps[]
+  alertas       Alerta[]
+
+  @@index([cedula])
+  @@index([creadoPorId])
+  @@index([estadoCruce])
+  @@map("solicitudes")
+}
+
+model SolicitudExamen {
+  solicitudId String    @db.Uuid
+  solicitud   Solicitud @relation(fields: [solicitudId], references: [id])
+  examenId    String    @db.Uuid
+  examen      Examen    @relation(fields: [examenId], references: [id])
+  /// Se marca en false en lugar de borrar la fila (la API no puede borrar).
+  activo      Boolean   @default(true)
+
+  @@id([solicitudId, examenId])
+  @@map("solicitud_examenes")
+}
+
+/// Carga masiva de la plantilla: primero queda en BORRADOR con la vista previa, luego se confirma.
+model CargaPlantilla {
+  id            String      @id @default(uuid()) @db.Uuid
+  archivoNombre String
+  usuarioId     String      @db.Uuid
+  usuario       Usuario     @relation(fields: [usuarioId], references: [id])
+  estado        EstadoCarga @default(BORRADOR)
+  filasTotal    Int
+  filasValidas  Int
+  filasConError Int
+  /// Filas interpretadas con sus errores, para mostrar la vista previa y confirmar.
+  filas         Json
+  confirmadaEn  DateTime?
+  createdAt     DateTime    @default(now())
+  solicitudes   Solicitud[]
+
+  @@map("cargas_plantilla")
+}
+
+// ------------------------------------------------------------------ Informe de la IPS y cruce
+
+model InformeIps {
+  id             String        @id @default(uuid()) @db.Uuid
+  archivoNombre  String
+  importadoPorId String        @db.Uuid
+  importadoPor   Usuario       @relation(fields: [importadoPorId], references: [id])
+  fechaDesde     DateTime?     @db.Date
+  fechaHasta     DateTime?     @db.Date
+  totalFilas     Int
+  totalValor     Int
+  resumen        Json
+  createdAt      DateTime      @default(now())
+  atenciones     AtencionIps[]
+
+  @@map("informes_ips")
+}
+
+model AtencionIps {
+  id            String         @id @default(uuid()) @db.Uuid
+  informeId     String         @db.Uuid
+  informe       InformeIps     @relation(fields: [informeId], references: [id])
+  filaExcel     Int
+  documento     String
+  comprobante   String
+  fecha         DateTime?      @db.Date
+  empresa       String
+  centroCosto   String?
+  ciudad        String
+  nombre        String
+  ocupacion     String?
+  tipoExamen    String
+  /// { "Audiometría": 31500, ... } solo exámenes con valor > 0
+  examenes      Json
+  total         Int
+  estado        EstadoAtencion
+  solicitudId   String?        @db.Uuid
+  solicitud     Solicitud?     @relation(fields: [solicitudId], references: [id])
+  duplicadaDeId String?        @db.Uuid
+  verificadaPorId String?      @db.Uuid
+  verificadaEn  DateTime?
+  verificacionObs String?
+  createdAt     DateTime       @default(now())
+  alertas       Alerta[]
+
+  @@index([documento])
+  @@index([comprobante])
+  @@map("atenciones_ips")
+}
+
+model Alerta {
+  id             String       @id @default(uuid()) @db.Uuid
+  tipo           TipoAlerta
+  severidad      Severidad
+  mensaje        String
+  detalle        Json?
+  solicitudId    String?      @db.Uuid
+  solicitud      Solicitud?   @relation(fields: [solicitudId], references: [id])
+  atencionId     String?      @db.Uuid
+  atencion       AtencionIps? @relation(fields: [atencionId], references: [id])
+  estado         EstadoAlerta @default(ABIERTA)
+  resueltaPorId  String?      @db.Uuid
+  resueltaEn     DateTime?
+  comentario     String?
+  notificadaEn   DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([estado])
+  @@index([solicitudId])
+  @@index([atencionId])
+  @@map("alertas")
+}
+
+// ------------------------------------------------------------------ Auditoría (solo inserción)
+
+model Auditoria {
+  id        BigInt   @id @default(autoincrement())
+  usuarioId String?  @db.Uuid
+  usuario   Usuario? @relation(fields: [usuarioId], references: [id])
+  accion    String
+  entidad   String
+  entidadId String?
+  detalle   Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([entidad, entidadId])
+  @@index([createdAt])
+  @@map("auditoria")
+}

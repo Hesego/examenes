@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/* Sistema visual · Manual de Marca Hesego v1.1
+   Tinta para texto, teal profundo para texto de acento sobre blanco, teal vivo y naranja solo en rellenos y barras.
+   Titulares Anton · cuerpo Glacial (sustituta: Outfit) · etiquetas Rajdhani · cifras Saira Condensed. */
+@theme {
+  --color-tinta: #14313B;
+  --color-teal-vivo: #00AEC6;
+  --color-teal: #0A7D8C;
+  --color-naranja: #FF6B1A;
+  --color-navy: #0E4A57;
+  --color-navy-2: #0A343E;
+  --color-naranja-prof: #B45309;
+  --color-ambar: #E0A00E;
+  --color-verde: #12A594;
+  --color-rojo: #C0392B;
+  --color-papel: #F1F5F7;
+  --color-linea: #E2EAED;
+  --color-sec: #3B565F;
+  --color-meta: #4E646E;
+  --color-kicker-navy: #6FD9E6;
+  --color-texto-navy: #EAF6F8;
+  --font-titular: var(--font-anton), "Arial Black", sans-serif;
+  --font-cuerpo: var(--font-outfit), Arial, sans-serif;
+  --font-etiqueta: var(--font-rajdhani), Arial, sans-serif;
+  --font-cifra: var(--font-saira), "Arial Black", sans-serif;
+}
+
+html { background: var(--color-papel); }
+body { font-family: var(--font-cuerpo); color: var(--color-tinta); font-size: 16px; line-height: 1.55; }
+
+@layer components {
+  .titular { font-family: var(--font-titular); text-transform: uppercase; letter-spacing: .3px; line-height: 1.02; }
+  .kicker { font-family: var(--font-etiqueta); font-weight: 700; text-transform: uppercase; letter-spacing: .18em; font-size: .78rem; color: var(--color-teal); }
+  .cifra { font-family: var(--font-cifra); font-weight: 800; line-height: .9; }
+  .regla { height: 7px; width: 160px; border-radius: 99px; background: linear-gradient(90deg, var(--color-naranja), var(--color-teal-vivo)); }
+
+  .tarjeta { position: relative; background: #fff; border: 1.5px solid var(--color-linea); border-radius: 16px; box-shadow: 0 6px 24px -14px rgb(14 74 87 / .35); }
+  .tarjeta-acento::before { content: ""; position: absolute; inset: -1.5px -1.5px auto -1.5px; height: 5px; border-radius: 16px 16px 0 0; background: linear-gradient(90deg, var(--color-teal-vivo), var(--color-teal)); }
+  .tarjeta-acento-naranja::before { content: ""; position: absolute; inset: -1.5px -1.5px auto -1.5px; height: 5px; border-radius: 16px 16px 0 0; background: linear-gradient(90deg, var(--color-naranja), var(--color-ambar)); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border-radius: 10px; padding: .6rem 1.1rem; font-weight: 600; font-size: .95rem; transition: background .15s, box-shadow .15s, opacity .15s; white-space: nowrap; cursor: pointer; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-primario { background: var(--color-teal); color: #fff; }
+  .btn-primario:hover:not(:disabled) { background: #086a77; }
+  .btn-accion { background: var(--color-naranja); color: #fff; font-weight: 700; }
+  .btn-accion:hover:not(:disabled) { background: #f05d0c; }
+  .btn-secundario { background: #fff; color: var(--color-tinta); border: 1.5px solid var(--color-linea); }
+  .btn-secundario:hover:not(:disabled) { border-color: var(--color-teal); color: var(--color-teal); }
+  .btn-peligro { background: var(--color-rojo); color: #fff; }
+  .btn-peligro:hover:not(:disabled) { background: #a93226; }
+  .btn-fantasma { color: var(--color-teal); padding: .4rem .6rem; }
+  .btn-fantasma:hover:not(:disabled) { background: #e7f4f6; }
+  .btn-sm { padding: .35rem .7rem; font-size: .85rem; border-radius: 8px; }
+
+  .campo { display: flex; flex-direction: column; gap: .3rem; }
+  .etiqueta { font-family: var(--font-etiqueta); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; font-size: .75rem; color: var(--color-sec); }
+  .entrada { width: 100%; border: 1.5px solid var(--color-linea); border-radius: 10px; padding: .55rem .75rem; background: #fff; font-size: .95rem; color: var(--color-tinta); outline: none; transition: border-color .15s, box-shadow .15s; }
+  .entrada:focus { border-color: var(--color-teal); box-shadow: 0 0 0 3px rgb(10 125 140 / .15); }
+  .entrada[aria-invalid="true"] { border-color: var(--color-rojo); }
+  .ayuda { font-size: .8rem; color: var(--color-meta); }
+  .error-campo { font-size: .8rem; color: var(--color-rojo); }
+
+  .chip { display: inline-flex; align-items: center; gap: .3rem; border-radius: 99px; padding: .15rem .65rem; font-family: var(--font-etiqueta); font-weight: 700; font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; border: 1.5px solid var(--color-linea); color: var(--color-sec); background: #fff; white-space: nowrap; }
+  .chip-teal { background: var(--color-teal); border-color: var(--color-teal); color: #fff; }
+  .chip-verde { background: var(--color-verde); border-color: var(--color-verde); color: #fff; }
+  .chip-naranja { background: var(--color-naranja-prof); border-color: var(--color-naranja-prof); color: #fff; }
+  .chip-rojo { background: var(--color-rojo); border-color: var(--color-rojo); color: #fff; }
+  .chip-navy { background: var(--color-navy); border-color: var(--color-navy); color: #fff; }
+
+  .tabla { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .9rem; }
+  .tabla th { text-align: left; font-family: var(--font-etiqueta); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; font-size: .72rem; color: var(--color-sec); padding: .7rem .8rem; border-bottom: 1.5px solid var(--color-linea); background: #fafcfd; position: sticky; top: 0; }
+  .tabla td { padding: .7rem .8rem; border-bottom: 1px solid var(--color-linea); vertical-align: top; }
+  .tabla tbody tr:hover td { background: #f7fbfc; }
+  .tabla tbody tr.clic { cursor: pointer; }
+}
+
+/* Marca de agua de hoja al 5 % (sistema visual) */
+.marca-hoja { position: absolute; pointer-events: none; opacity: .05; }

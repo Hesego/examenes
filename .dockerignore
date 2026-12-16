@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.next
+**/.env
+**/.env.*
+*.xlsx
+*.xls
+*.pdf
+.git
+.github
+docs
+stack

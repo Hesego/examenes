@@ -1,0 +1,218 @@
+version: '3.7'
+
+# Stack de Portainer (Docker Swarm) · App de exámenes médicos ocupacionales · Hesego Ingeniería S.A.S.
+# Pegue este archivo en Portainer → Stacks → Add stack y defina las variables de entorno
+# listadas en docs/despliegue.md. Las imágenes las publica .github/workflows/docker-publish.yml.
+#
+# - Usa la instancia de PostgreSQL compartida (tf-db, variable RRHH_DB_HOST) con su propia base (rrhh_hesego) y roles
+#   (rrhh_owner para migraciones, rrhh_app para la API: no puede borrar filas ni editar la auditoría).
+# - Todos los servicios llevan el prefijo rrhh- porque en la red compartida hesegonet cada
+#   servicio se resuelve por su nombre corto y no debe chocar con los de otros stacks.
+# - Traefik publica https://examenes.devops.hesegoingenieria.com: /api va a rrhh-api y el resto a rrhh-web.
+
+services:
+  ## ------------------------------- EXÁMENES MÉDICOS ------------------------------- ##
+
+  # Interfaz web (Next.js standalone).
+  rrhh-web:
+    image: ${DOCKERHUB_NAMESPACE}/examenes-web:${RRHH_IMAGE_TAG:-latest}
+
+    volumes:
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+
+    networks:
+      - hesegonet
+
+    environment:
+      - TZ=America/Bogota
+      - NODE_ENV=production
+      - PORT=3000
+
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 384M
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.rrhh-app.rule=Host(`${RRHH_HOST:-examenes.devops.hesegoingenieria.com}`)
+        - traefik.http.routers.rrhh-app.priority=10
+        - traefik.http.services.rrhh-app.loadbalancer.server.port=3000
+        - traefik.http.routers.rrhh-app.service=rrhh-app
+        - traefik.http.routers.rrhh-app.tls.certresolver=letsencryptresolver
+        - traefik.http.routers.rrhh-app.entrypoints=websecure
+        - traefik.http.routers.rrhh-app.tls=true
+
+  # API (NestJS). Recibe /api desde Traefik sin quitar el prefijo.
+  # Se conecta con el rol rrhh_app, que no puede borrar filas ni editar ni borrar la auditoría.
+  rrhh-api:
+    image: ${DOCKERHUB_NAMESPACE}/examenes-api:${RRHH_IMAGE_TAG:-latest}
+
+    volumes:
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+
+    networks:
+      - hesegonet
+
+    environment:
+      - TZ=America/Bogota
+      - NODE_ENV=production
+      - API_PORT=4000
+      - DATABASE_URL=postgresql://rrhh_app:${RRHH_APP_PASSWORD}@${RRHH_DB_HOST:-tf-db}:5432/rrhh_hesego?schema=public
+      - PUBLIC_URL=https://${RRHH_HOST:-examenes.devops.hesegoingenieria.com}
+      ## 🔐 Sesión (cookies httpOnly sobre HTTPS por Traefik)
+      - JWT_ACCESS_SECRET=${RRHH_JWT_ACCESS_SECRET}
+      - JWT_REFRESH_SECRET=${RRHH_JWT_REFRESH_SECRET}
+      - JWT_ACCESS_TTL=${RRHH_JWT_ACCESS_TTL:-15m}
+      - JWT_REFRESH_TTL=${RRHH_JWT_REFRESH_TTL:-7d}
+      - COOKIE_SECURE=true
+      ## 📎 Archivos subidos (plantilla e informe de la IPS)
+      - UPLOAD_MAX_MB=${RRHH_UPLOAD_MAX_MB:-10}
+      ## 🔁 Cruce con la IPS
+      # Días alrededor de la fecha de la cita en que se acepta la atención de la IPS
+      - CRUCE_VENTANA_DIAS=${RRHH_CRUCE_VENTANA_DIAS:-30}
+      # Días después de la cita para alertar que la IPS no la ha reportado
+      - NO_REPORTADO_DIAS=${RRHH_NO_REPORTADO_DIAS:-15}
+      ## 🔔 Revisión diaria de solicitudes no reportadas (hora de Colombia)
+      - ALERTAS_CRON=${RRHH_ALERTAS_CRON:-0 6 * * *}
+      ## ✉️ Correo por SMTP de Google (cita al trabajador, accesos de usuarios y alertas)
+      # Con Gmail: active la verificación en dos pasos y use una "contraseña de aplicación" en SMTP_PASSWORD.
+      - MAIL_ENABLED=${RRHH_MAIL_ENABLED:-true}
+      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_SECURE=${SMTP_SECURE:-false}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${RRHH_MAIL_FROM:-}
+
+    deploy:
+      mode: replicated
+      replicas: 1
+      # Reintenta mientras rrhh-init termina las migraciones
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.rrhh-api.rule=Host(`${RRHH_HOST:-examenes.devops.hesegoingenieria.com}`) && PathPrefix(`/api`)
+        - traefik.http.routers.rrhh-api.priority=20
+        - traefik.http.services.rrhh-api.loadbalancer.server.port=4000
+        - traefik.http.routers.rrhh-api.service=rrhh-api
+        - traefik.http.routers.rrhh-api.tls.certresolver=letsencryptresolver
+        - traefik.http.routers.rrhh-api.entrypoints=websecure
+        - traefik.http.routers.rrhh-api.tls=true
+
+  # Base, roles, migraciones, permisos y super administrador inicial.
+  # Corre en cada despliegue y termina (estado Complete). Todo es idempotente.
+  rrhh-init:
+    image: ${DOCKERHUB_NAMESPACE}/examenes-init:${RRHH_IMAGE_TAG:-latest}
+
+    networks:
+      - hesegonet
+
+    environment:
+      - TZ=America/Bogota
+      - PGHOST=${RRHH_DB_HOST:-tf-db}
+      - PGPORT=5432
+      - RRHH_DB_NAME=rrhh_hesego
+      - RRHH_OWNER_USER=rrhh_owner
+      - RRHH_OWNER_PASSWORD=${RRHH_OWNER_PASSWORD}
+      - RRHH_APP_USER=rrhh_app
+      - RRHH_APP_PASSWORD=${RRHH_APP_PASSWORD}
+      ## 🛠️ Solo para crear la base y los roles la primera vez (puede quitarse después)
+      - POSTGRES_SUPERUSER=${POSTGRES_SUPERUSER:-postgres}
+      - POSTGRES_SUPERUSER_PASSWORD=${POSTGRES_SUPERUSER_PASSWORD:-}
+      ## 🌱 Super administrador inicial (debe cambiar la contraseña al primer ingreso)
+      - ADMIN_EMAIL=${RRHH_ADMIN_EMAIL}
+      - ADMIN_PASSWORD=${RRHH_ADMIN_PASSWORD}
+      - ADMIN_NOMBRE=${RRHH_ADMIN_NOMBRE:-Super administrador}
+
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # Respaldo diario opcional de la base rrhh_hesego (pg_dump). Actívelo con RRHH_BACKUP_REPLICAS=1.
+  rrhh-backup:
+    image: postgres:16-alpine
+
+    volumes:
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+      - rrhh_backups:/backups
+
+    networks:
+      - hesegonet
+
+    environment:
+      - TZ=America/Bogota
+      - PGHOST=${RRHH_DB_HOST:-tf-db}
+      - PGUSER=rrhh_owner
+      - PGPASSWORD=${RRHH_OWNER_PASSWORD}
+      - PGDATABASE=rrhh_hesego
+      - BACKUP_RETENTION_DAYS=${RRHH_BACKUP_RETENTION_DAYS:-14}
+      - BACKUP_INTERVAL_SECONDS=${RRHH_BACKUP_INTERVAL_SECONDS:-86400}
+
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        echo "backup: every $${BACKUP_INTERVAL_SECONDS}s, keeping $${BACKUP_RETENTION_DAYS} days"
+        while true; do
+          file="/backups/$${PGDATABASE}_$$(date +%Y%m%d_%H%M%S).dump"
+          if pg_dump --format=custom --file="$$file.tmp"; then
+            mv "$$file.tmp" "$$file"
+            echo "backup: wrote $$file"
+          else
+            rm -f "$$file.tmp"
+            echo "backup: pg_dump failed" >&2
+          fi
+          find /backups -name '*.dump' -mtime +"$${BACKUP_RETENTION_DAYS}" -delete
+          sleep "$${BACKUP_INTERVAL_SECONDS}"
+        done
+
+    deploy:
+      mode: replicated
+      replicas: ${RRHH_BACKUP_REPLICAS:-0}
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+
+## ------------------------------- EXÁMENES MÉDICOS ------------------------------- ##
+
+volumes:
+  rrhh_backups:
+    name: rrhh_backups
+
+networks:
+  hesegonet:
+    name: hesegonet
+    external: true
