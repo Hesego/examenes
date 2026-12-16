@@ -28,7 +28,7 @@ Portainer → Stacks → Add stack → pegue `stack/portainer-stack.yml` y defin
 | `DOCKERHUB_NAMESPACE` | ✔ | Usuario u organización de DockerHub |
 | `RRHH_IMAGE_TAG` | | Etiqueta a desplegar (por defecto `latest`) |
 | `RRHH_HOST` | | Por defecto `examenes.devops.hesegoingenieria.com` |
-| `RRHH_DB_HOST` | | Por defecto `tf-db` |
+| `RRHH_DB_HOST` | | Por defecto `postgres` (servicio del stack `postgres`; nunca el `tf-db` de Terraformars) |
 | `RRHH_OWNER_PASSWORD` | ✔ | Contraseña del rol `rrhh_owner` (migraciones y respaldos) |
 | `RRHH_APP_PASSWORD` | ✔ | Contraseña del rol `rrhh_app` (API) |
 | `POSTGRES_SUPERUSER_PASSWORD` | 1.ª vez | Solo para crear la base y los roles; puede quitarse después |

@@ -4,7 +4,7 @@ version: '3.7'
 # Pegue este archivo en Portainer → Stacks → Add stack y defina las variables de entorno
 # listadas en docs/despliegue.md. Las imágenes las publica .github/workflows/docker-publish.yml.
 #
-# - Usa la instancia de PostgreSQL compartida (tf-db, variable RRHH_DB_HOST) con su propia base (rrhh_hesego) y roles
+# - Usa la instancia de PostgreSQL compartida (servicio postgres del stack postgres, variable RRHH_DB_HOST) con su propia base (rrhh_hesego) y roles
 #   (rrhh_owner para migraciones, rrhh_app para la API: no puede borrar filas ni editar la auditoría).
 # - Todos los servicios llevan el prefijo rrhh- porque en la red compartida hesegonet cada
 #   servicio se resuelve por su nombre corto y no debe chocar con los de otros stacks.
@@ -65,7 +65,7 @@ services:
       - TZ=America/Bogota
       - NODE_ENV=production
       - API_PORT=4000
-      - DATABASE_URL=postgresql://rrhh_app:${RRHH_APP_PASSWORD}@${RRHH_DB_HOST:-tf-db}:5432/rrhh_hesego?schema=public
+      - DATABASE_URL=postgresql://rrhh_app:${RRHH_APP_PASSWORD}@${RRHH_DB_HOST:-postgres}:5432/rrhh_hesego?schema=public
       - PUBLIC_URL=https://${RRHH_HOST:-examenes.devops.hesegoingenieria.com}
       ## 🔐 Sesión (cookies httpOnly sobre HTTPS por Traefik)
       - JWT_ACCESS_SECRET=${RRHH_JWT_ACCESS_SECRET}
@@ -126,7 +126,7 @@ services:
 
     environment:
       - TZ=America/Bogota
-      - PGHOST=${RRHH_DB_HOST:-tf-db}
+      - PGHOST=${RRHH_DB_HOST:-postgres}
       - PGPORT=5432
       - RRHH_DB_NAME=rrhh_hesego
       - RRHH_OWNER_USER=rrhh_owner
@@ -169,7 +169,7 @@ services:
 
     environment:
       - TZ=America/Bogota
-      - PGHOST=${RRHH_DB_HOST:-tf-db}
+      - PGHOST=${RRHH_DB_HOST:-postgres}
       - PGUSER=rrhh_owner
       - PGPASSWORD=${RRHH_OWNER_PASSWORD}
       - PGDATABASE=rrhh_hesego
